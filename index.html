@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>🍭 Merge Mania</title>
+  <style>
+    body { 
+      margin:0; padding:0; 
+      background: linear-gradient(135deg, #ff9a9e, #fad0c4); 
+      font-family: Arial, sans-serif; 
+      overflow:hidden; 
+      touch-action: manipulation;
+    }
+    .container { max-width: 420px; margin: 20px auto; text-align: center; padding: 10px; }
+    h1 { color: white; margin: 10px 0; text-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+    .stats {
+      display: flex;
+      justify-content: space-around;
+      margin-bottom: 15px;
+      font-size: 18px;
+      background: rgba(0,0,0,0.2);
+      padding: 10px;
+      border-radius: 12px;
+    }
+    .board {
+      display: grid;
+      grid-template-columns: repeat(8, 1fr);
+      gap: 6px;
+      background: #4a2c6d;
+      padding: 12px;
+      border-radius: 20px;
+      margin: 0 auto;
+      width: fit-content;
+      touch-action: none;
+      user-select: none;
+    }
+    .tile {
+      width: 48px;
+      height: 48px;
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 34px;
+      box-shadow: 0 5px 12px rgba(0,0,0,0.35);
+      transition: transform 0.25s ease, opacity 0.3s ease, box-shadow 0.3s ease;
+      cursor: pointer;
+    }
+    .tile.touching, .tile.hint {
+      transform: scale(1.18);
+      box-shadow: 0 0 0 6px white, 0 0 0 10px #ffd700;
+      animation: hintPulse 1.2s infinite alternate ease-in-out;
+    }
+    @keyframes hintPulse {
+      from { transform: scale(1.05); }
+      to { transform: scale(1.22); }
+    }
+    .type-1 { background: #ff4d4d; }
+    .type-2 { background: #4dff4d; }
+    .type-3 { background: #4d94ff; }
+    .type-4 { background: #ffd633; }
+    .type-5 { background: #ff80ff; }
+    .type-6 { background: #ffaa00; }
+    .type-7 { background: #00ffff; }
+
+    .log {
+      margin-top: 20px;
+      background: rgba(0,0,0,0.45);
+      color: #fff;
+      padding: 12px;
+      border-radius: 12px;
+      height: 160px;
+      overflow-y: auto;
+      font-size: 14px;
+      text-align: left;
+    }
+    button {
+      margin-top: 15px;
+      padding: 12px 28px;
+      font-size: 17px;
+      background: white;
+      color: #4a2c6d;
+      border: none;
+      border-radius: 50px;
+    }
+    .message {
+      position: fixed;
+      top: 50%; left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.9);
+      color: white;
+      padding: 25px 40px;
+      border-radius: 20px;
+      font-size: 26px;
+      display: none;
+      z-index: 100;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>🍭 Merge Mania</h1>
+    <div class="stats">
+      <div>Score: <span id="score">0</span></div>
+      <div>Moves: <span id="moves">0</span></div>
+      <div>Best: <span id="highscore">0</span></div>
+    </div>
+    <div class="board" id="board"></div>
+
+    <div class="log" id="log">Game ready!<br>Swipe to move • 4+ horizontal = row blast • 4+ vertical = column blast</div>
+
+    <button onclick="newGame()">New Game</button>
+  </div>
+
+  <div class="message" id="message"></div>
+
+  <script>
+    const ROWS = 8, COLS = 8;
+    let board = [];
+    let score = 0;
+    let highScore = localStorage.getItem('mergeHighScore') || 0;
+    let isProcessing = false;
+    let hintTimeout = null;
+
+    const emojis = ['🍒','🍏','🫐','🍋','🍓','🍊','🍉'];
+
+    let startRow = -1, startCol = -1;
+    let startX = 0, startY = 0;
+    let isDragging = false;
+
+    document.getElementById('highscore').textContent = highScore;
+
+    function createBoard() {
+      board = [];
+      const boardEl = document.getElementById('board');
+      boardEl.innerHTML = '';
+      boardEl.style.gridTemplateColumns = `repeat(${COLS}, 1fr)`;
+
+      for (let r = 0; r < ROWS; r++) {
+        board[r] = [];
+        for (let c = 0; c < COLS; c++) {
+          let type = Math.floor(Math.random() * 7) + 1;
+          while ((r >= 2 && board[r-1][c] === type && board[r-2][c] === type) ||
+                 (c >= 2 && board[r][c-1] === type && board[r][c-2] === type)) {
+            type = Math.floor(Math.random() * 7) + 1;
+          }
+
+          const tile = document.createElement('div');
+          tile.classList.add('tile', `type-${type}`);
+          tile.dataset.row = r;
+          tile.dataset.col = c;
+          tile.dataset.type = type;
+          tile.textContent = emojis[type-1];
+          boardEl.appendChild(tile);
+          board[r][c] = type;
+        }
+      }
+
+      const boardElRef = document.getElementById('board');
+      boardElRef.addEventListener('touchstart', onStart, { passive: false });
+      boardElRef.addEventListener('mousedown', onStart);
+      boardElRef.addEventListener('touchend', onEnd);
+      boardElRef.addEventListener('mouseup', onEnd);
+      boardElRef.addEventListener('mouseleave', onEnd);
+
+      updateMovesLeft();
+      resetHintTimer();
+      logMessage("=== New Game Started ===");
+      logMessage("Swipe to move • 4+ horizontal = row blast • 4+ vertical = column blast");
+    }
+
+    function resetHintTimer() {
+      if (hintTimeout) clearTimeout(hintTimeout);
+      hintTimeout = setTimeout(showHint, 5200);
+    }
+
+    function showHint() {
+      if (isProcessing) return;
+
+      // Find a REAL valid swap that creates a match
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const t = board[r][c];
+          if (!t) continue;
+
+          // Try swapping right
+          if (c < COLS-1) {
+            if (wouldCreateMatch(r, c, r, c+1)) {
+              highlightHint(r, c, r, c+1);
+              return;
+            }
+          }
+          // Try swapping down
+          if (r < ROWS-1) {
+            if (wouldCreateMatch(r, c, r+1, c)) {
+              highlightHint(r, c, r+1, c);
+              return;
+            }
+          }
+        }
+      }
+    }
+
+    function wouldCreateMatch(r1, c1, r2, c2) {
+      // Temporarily swap
+      [board[r1][c1], board[r2][c2]] = [board[r2][c2], board[r1][c1]];
+
+      let createsMatch = false;
+
+      // Check if this swap creates any 3-in-a-row
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS - 2; c++) {
+          const t = board[r][c];
+          if (t && t === board[r][c+1] && t === board[r][c+2]) {
+            createsMatch = true;
+          }
+        }
+      }
+      for (let c = 0; c < COLS; c++) {
+        for (let r = 0; r < ROWS - 2; r++) {
+          const t = board[r][c];
+          if (t && t === board[r+1][c] && t === board[r+2][c]) {
+            createsMatch = true;
+          }
+        }
+      }
+
+      // Swap back
+      [board[r1][c1], board[r2][c2]] = [board[r2][c2], board[r1][c1]];
+
+      return createsMatch;
+    }
+
+    function highlightHint(r1, c1, r2, c2) {
+      const tile1 = document.querySelector(`.tile[data-row="${r1}"][data-col="${c1}"]`);
+      const tile2 = document.querySelector(`.tile[data-row="${r2}"][data-col="${c2}"]`);
+
+      if (tile1) tile1.classList.add('hint');
+      if (tile2) tile2.classList.add('hint');
+
+      setTimeout(() => {
+        if (tile1) tile1.classList.remove('hint');
+        if (tile2) tile2.classList.remove('hint');
+        resetHintTimer();
+      }, 2200);
+    }
+
+    function updateMovesLeft() {
+      let moves = 0;
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const t = board[r][c];
+          if (!t) continue;
+          if (c < COLS-1 && board[r][c+1] === t) moves++;
+          if (r < ROWS-1 && board[r+1][c] === t) moves++;
+        }
+      }
+      document.getElementById('moves').textContent = moves;
+      return moves;
+    }
+
+    // Rest of the code (onStart, onEnd, attemptSwap, findAndRemoveMatches, etc.) remains the same as previous stable version
+    function onStart(e) {
+      if (isProcessing) return;
+      e.preventDefault();
+      resetHintTimer();
+
+      const clientX = e.type.includes('touch') ? e.touches[0].clientX : e.clientX;
+      const clientY = e.type.includes('touch') ? e.touches[0].clientY : e.clientY;
+
+      const boardRect = e.currentTarget.getBoundingClientRect();
+      const padding = 12;
+      const gap = 6;
+      const effectiveSize = (boardRect.width - padding * 2 - gap * (COLS - 1)) / COLS;
+
+      const relX = clientX - boardRect.left - padding;
+      const relY = clientY - boardRect.top - padding;
+
+      const col = Math.floor(relX / (effectiveSize + gap));
+      const row = Math.floor(relY / (effectiveSize + gap));
+
+      if (row < 0 || row >= ROWS || col < 0 || col >= COLS) return;
+
+      startRow = row;
+      startCol = col;
+      startX = clientX;
+      startY = clientY;
+      isDragging = true;
+
+      const tile = document.querySelector(`.tile[data-row="${row}"][data-col="${col}"]`);
+      if (tile) tile.classList.add('touching');
+    }
+
+    function onEnd(e) {
+      if (!isDragging || isProcessing || startRow === -1) return;
+      resetHintTimer();
+
+      const clientX = e.type.includes('touch') ? (e.changedTouches ? e.changedTouches[0].clientX : e.clientX) : e.clientX;
+      const clientY = e.type.includes('touch') ? (e.changedTouches ? e.changedTouches[0].clientY : e.clientY) : e.clientY;
+
+      const deltaX = clientX - startX;
+      const deltaY = clientY - startY;
+      const threshold = 35;
+
+      const tile = document.querySelector(`.tile[data-row="${startRow}"][data-col="${startCol}"]`);
+      if (tile) tile.classList.remove('touching');
+
+      isDragging = false;
+
+      if (Math.abs(deltaX) < threshold && Math.abs(deltaY) < threshold) {
+        startRow = startCol = -1;
+        return;
+      }
+
+      let targetRow = startRow;
+      let targetCol = startCol;
+
+      if (Math.abs(deltaX) > Math.abs(deltaY)) {
+        targetCol += deltaX > 0 ? 1 : -1;
+      } else {
+        targetRow += deltaY > 0 ? 1 : -1;
+      }
+
+      if (targetRow < 0 || targetRow >= ROWS || targetCol < 0 || targetCol >= COLS) {
+        startRow = startCol = -1;
+        return;
+      }
+
+      attemptSwap(startRow, startCol, targetRow, targetCol);
+      startRow = startCol = -1;
+    }
+
+    function attemptSwap(r1, c1, r2, c2) {
+      isProcessing = true;
+
+      const tile1 = document.querySelector('.tile[data-row="' + r1 + '"][data-col="' + c1 + '"]');
+      const tile2 = document.querySelector('.tile[data-row="' + r2 + '"][data-col="' + c2 + '"]');
+
+      if (!tile1 || !tile2) {
+        isProcessing = false;
+        return;
+      }
+
+      const tempHTML = tile1.innerHTML;
+      const tempType = tile1.dataset.type;
+      const tempClass = tile1.className;
+
+      tile1.innerHTML = tile2.innerHTML;
+      tile1.dataset.type = tile2.dataset.type;
+      tile1.className = tile2.className;
+
+      tile2.innerHTML = tempHTML;
+      tile2.dataset.type = tempType;
+      tile2.className = tempClass;
+
+      [board[r1][c1], board[r2][c2]] = [board[r2][c2], board[r1][c1]];
+
+      setTimeout(() => {
+        const hadMatch = findAndRemoveMatches(true);
+        if (hadMatch) {
+          setTimeout(dropAndRefill, 350);
+        } else {
+          // Invalid move - swap back
+          const tempHTML2 = tile1.innerHTML;
+          const tempType2 = tile1.dataset.type;
+          const tempClass2 = tile1.className;
+
+          tile1.innerHTML = tile2.innerHTML;
+          tile1.dataset.type = tile2.dataset.type;
+          tile1.className = tile2.className;
+
+          tile2.innerHTML = tempHTML2;
+          tile2.dataset.type = tempType2;
+          tile2.className = tempClass2;
+
+          [board[r1][c1], board[r2][c2]] = [board[r2][c2], board[r1][c1]];
+
+          isProcessing = false;
+          updateMovesLeft();
+        }
+      }, 220);
+    }
+
+    function findAndRemoveMatches(checkSpecial = false) {
+      let hasMatch = false;
+      const toRemove = new Set();
+      let specialBlast = null;
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS - 2; c++) {
+          const t = board[r][c];
+          if (t && t === board[r][c+1] && t === board[r][c+2]) {
+            toRemove.add(r+"-"+c); toRemove.add(r+"-"+(c+1)); toRemove.add(r+"-"+(c+2));
+            hasMatch = true;
+            if (checkSpecial && c < COLS - 3 && t === board[r][c+3]) {
+              specialBlast = {type: 'row', index: r};
+            }
+          }
+        }
+      }
+
+      for (let c = 0; c < COLS; c++) {
+        for (let r = 0; r < ROWS - 2; r++) {
+          const t = board[r][c];
+          if (t && t === board[r+1][c] && t === board[r+2][c]) {
+            toRemove.add(r+"-"+c); toRemove.add((r+1)+"-"+c); toRemove.add((r+2)+"-"+c);
+            hasMatch = true;
+            if (checkSpecial && r < ROWS - 3 && t === board[r+3][c]) {
+              specialBlast = {type: 'col', index: c};
+            }
+          }
+        }
+      }
+
+      if (hasMatch) {
+        score += toRemove.size * 12;
+        document.getElementById('score').textContent = score;
+
+        if (specialBlast) {
+          if (specialBlast.type === 'row') {
+            for (let c = 0; c < COLS; c++) toRemove.add(specialBlast.index + "-" + c);
+          } else {
+            for (let r = 0; r < ROWS; r++) toRemove.add(r + "-" + specialBlast.index);
+          }
+        }
+
+        toRemove.forEach(pos => {
+          const [r, c] = pos.split('-').map(Number);
+          const tile = document.querySelector('.tile[data-row="' + r + '"][data-col="' + c + '"]');
+          if (tile) {
+            tile.style.transition = 'transform 0.35s, opacity 0.35s';
+            tile.style.transform = 'scale(0.15)';
+            tile.style.opacity = '0';
+          }
+          board[r][c] = 0;
+        });
+      }
+      return hasMatch;
+    }
+
+    function dropAndRefill() {
+      for (let c = 0; c < COLS; c++) {
+        let writePos = ROWS - 1;
+        for (let r = ROWS - 1; r >= 0; r--) {
+          if (board[r][c] !== 0) {
+            if (r !== writePos) {
+              board[writePos][c] = board[r][c];
+              board[r][c] = 0;
+            }
+            writePos--;
+          }
+        }
+        for (let r = writePos; r >= 0; r--) {
+          board[r][c] = Math.floor(Math.random() * 7) + 1;
+        }
+      }
+
+      setTimeout(refreshVisualBoard, 300);
+      setTimeout(processMatchesAfterDrop, 650);
+    }
+
+    function processMatchesAfterDrop() {
+      const hadMatch = findAndRemoveMatches(true);
+      if (hadMatch) {
+        setTimeout(dropAndRefill, 350);
+      } else {
+        isProcessing = false;
+        updateMovesLeft();
+        checkGameOver();
+        resetHintTimer();
+      }
+    }
+
+    function refreshVisualBoard() {
+      document.querySelectorAll('.tile').forEach(tile => {
+        const r = parseInt(tile.dataset.row);
+        const c = parseInt(tile.dataset.col);
+        const type = board[r][c];
+        if (type > 0) {
+          tile.className = 'tile type-' + type;
+          tile.dataset.type = type;
+          tile.textContent = emojis[type - 1];
+          tile.style.transition = 'transform 0.45s cubic-bezier(0.34,1.56,0.64,1), opacity 0.4s';
+          tile.style.transform = 'translateY(-80px)';
+          tile.style.opacity = '0';
+
+          setTimeout(() => {
+            tile.style.transform = 'translateY(0)';
+            tile.style.opacity = '1';
+          }, 10);
+        }
+      });
+    }
+
+    function checkGameOver() {
+      const movesLeft = updateMovesLeft();
+      if (movesLeft === 0) {
+        if (score > highScore) {
+          highScore = score;
+          localStorage.setItem('mergeHighScore', highScore);
+          document.getElementById('highscore').textContent = highScore;
+        }
+        showMessage(`Game Over!<br>Final Score: ${score}<br>Best: ${highScore}`);
+      }
+    }
+
+    function showMessage(text) {
+      const msg = document.getElementById('message');
+      msg.innerHTML = text;
+      msg.style.display = 'block';
+    }
+
+    function logMessage(msg) {
+      const logEl = document.getElementById('log');
+      const time = new Date().toLocaleTimeString([], {hour:'2-digit', minute:'2-digit', second:'2-digit'});
+      logEl.innerHTML += '<div>[' + time + '] ' + msg + '</div>';
+      logEl.scrollTop = logEl.scrollHeight;
+    }
+
+    function newGame() {
+      score = 0;
+      document.getElementById('score').textContent = '0';
+      isProcessing = false;
+      if (document.getElementById('message')) document.getElementById('message').style.display = 'none';
+      createBoard();
+    }
+
+    window.onload = newGame;
+  </script>
+</body>
+</html>
